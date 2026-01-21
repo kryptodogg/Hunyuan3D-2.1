@@ -29,6 +29,7 @@ from typing import Optional
 import torch
 import uvicorn
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 
@@ -88,7 +89,16 @@ async def generate_3d_model(request: GenerationRequest):
     
     uid = uuid.uuid4()
     try:
-        file_path, uid = worker.generate(uid, params)
+        # Use the global semaphore to limit concurrency
+        global model_semaphore
+        if model_semaphore is None:
+            # Fallback if uninitialized (e.g. running via uvicorn directly)
+            model_semaphore = asyncio.Semaphore(1)
+
+        async with model_semaphore:
+            # Offload blocking generation to threadpool to avoid blocking event loop
+            file_path, uid = await run_in_threadpool(worker.generate, uid, params)
+
         return FileResponse(file_path)
     except ValueError as e:
         traceback.print_exc()
