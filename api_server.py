@@ -18,17 +18,15 @@ A model worker executes the model.
 import argparse
 import asyncio
 import base64
-import logging
 import os
-import sys
 import threading
 import traceback
 import uuid
-from typing import Optional
 
 import torch
 import uvicorn
 from fastapi import FastAPI
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, FileResponse
 
@@ -88,7 +86,8 @@ async def generate_3d_model(request: GenerationRequest):
     
     uid = uuid.uuid4()
     try:
-        file_path, uid = worker.generate(uid, params)
+        # Run generation in threadpool to avoid blocking the event loop
+        file_path, uid = await run_in_threadpool(worker.generate, uid, params)
         return FileResponse(file_path)
     except ValueError as e:
         traceback.print_exc()
